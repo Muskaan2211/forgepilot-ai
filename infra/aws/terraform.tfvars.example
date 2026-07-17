@@ -1,0 +1,12 @@
+aws_region             = "us-east-1"
+project                = "forgepilot"
+vpc_id                 = "vpc-xxxxxxxx"
+private_subnet_ids      = ["subnet-aaaa", "subnet-bbbb"]
+security_group_ids      = ["sg-xxxxxxxx"]
+backend_image           = "123456789012.dkr.ecr.us-east-1.amazonaws.com/forgepilot-backend:latest"
+frontend_image          = "123456789012.dkr.ecr.us-east-1.amazonaws.com/forgepilot-frontend:latest"
+database_url_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:forgepilot/database"
+jwt_secret_arn          = "arn:aws:secretsmanager:us-east-1:123456789012:secret:forgepilot/jwt"
+redis_url               = "redis://forgepilot-cache.example.cache.amazonaws.com:6379/0"
+public_api_url           = "https://api.forgepilot.example"
+frontend_url             = "https://forgepilot.example"

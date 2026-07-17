@@ -1,0 +1,57 @@
+name: Deploy AWS ECS
+
+on:
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-1
+  ECR_BACKEND: forgepilot-backend
+  ECR_FRONTEND: forgepilot-frontend
+  ECS_CLUSTER: forgepilot
+  BACKEND_SERVICE: forgepilot-backend
+  FRONTEND_SERVICE: forgepilot-frontend
+  BACKEND_TASK_FAMILY: forgepilot-backend
+  FRONTEND_TASK_FAMILY: forgepilot-frontend
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push immutable images
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          SHA: ${{ github.sha }}
+        run: |
+          docker build -t "$REGISTRY/$ECR_BACKEND:$SHA" backend
+          docker push "$REGISTRY/$ECR_BACKEND:$SHA"
+          docker build --build-arg NEXT_PUBLIC_API_URL="${{ secrets.PUBLIC_API_URL }}/api/v1" -t "$REGISTRY/$ECR_FRONTEND:$SHA" frontend
+          docker push "$REGISTRY/$ECR_FRONTEND:$SHA"
+      - name: Register task revisions and deploy
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          SHA: ${{ github.sha }}
+        run: |
+          deploy_service () {
+            FAMILY="$1"
+            SERVICE="$2"
+            IMAGE="$3"
+            aws ecs describe-task-definition --task-definition "$FAMILY" --query taskDefinition > current-task.json
+            jq --arg IMAGE "$IMAGE" '
+              .containerDefinitions[0].image = $IMAGE
+              | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)
+            ' current-task.json > next-task.json
+            TASK_ARN=$(aws ecs register-task-definition --cli-input-json file://next-task.json --query taskDefinition.taskDefinitionArn --output text)
+            aws ecs update-service --cluster "$ECS_CLUSTER" --service "$SERVICE" --task-definition "$TASK_ARN"
+          }
+          deploy_service "$BACKEND_TASK_FAMILY" "$BACKEND_SERVICE" "$REGISTRY/$ECR_BACKEND:$SHA"
+          deploy_service "$FRONTEND_TASK_FAMILY" "$FRONTEND_SERVICE" "$REGISTRY/$ECR_FRONTEND:$SHA"

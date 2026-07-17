@@ -1,0 +1,89 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: forgepilot
+      POSTGRES_USER: forgepilot
+      POSTGRES_PASSWORD: forgepilot
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./sql/001_pgvector.sql:/docker-entrypoint-initdb.d/001_pgvector.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U forgepilot -d forgepilot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.68.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+      - "4318:4318"
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://forgepilot:forgepilot@postgres:5432/forgepilot
+      REDIS_URL: redis://redis:6379/0
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      REPOSITORY_ROOT: /workspace/sample-repo
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./sample-repo:/workspace/sample-repo:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  mcp:
+    build: ./backend
+    command: python -m app.mcp_server
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      REPOSITORY_ROOT: /workspace/sample-repo
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./sample-repo:/workspace/sample-repo:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  redis_data:

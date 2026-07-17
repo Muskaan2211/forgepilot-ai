@@ -1,0 +1,30 @@
+# secrets
+.env
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+backend/forgepilot.db
+forgepilot.db
+
+# Node
+node_modules/
+.next/
+out/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Build / runtime
+coverage/
+htmlcov/
+*.log
+.terraform/
+*.tfstate*
